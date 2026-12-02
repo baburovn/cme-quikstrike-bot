@@ -337,9 +337,11 @@ def format_analytics_footnote(analysis: Dict[str, Any], instrument_name: str = "
         lines.append(f"• ⚡️ **Ближний приток (Смарт-мани):** в {c_type} `{c_strike}` (`+{c_chg:,}` контр.{exp_part})")
 
     if analysis.get("buy_trigger"):
-        lines.append(f"• 🟢 **Когда покупать (LONG):** {analysis['buy_trigger']}")
+        buy_clean = str(analysis["buy_trigger"]).replace("`", "").replace("*", "")
+        lines.append(f"\n🟢 **КОГДА ПОКУПАТЬ (LONG): {buy_clean}**")
     if analysis.get("sell_trigger"):
-        lines.append(f"• 🔴 **Когда продавать (SHORT):** {analysis['sell_trigger']}")
+        sell_clean = str(analysis["sell_trigger"]).replace("`", "").replace("*", "")
+        lines.append(f"🔴 **КОГДА ПРОДАВАТЬ (SHORT): {sell_clean}**")
     if analysis.get("extra_signal"):
         lines.append(f"• ⚠️ **Доп. сигнал:** {analysis['extra_signal']}")
 
