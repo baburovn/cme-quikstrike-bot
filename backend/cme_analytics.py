@@ -140,7 +140,11 @@ def analyze_quikstrike_options(
     valid_inflow_contracts = [c for c in all_contracts if int(c.get("chg", 0)) > 0]
     top_inflow_contract = max(valid_inflow_contracts, key=lambda x: int(x.get("chg", 0))) if valid_inflow_contracts else None
 
-    # Determine Short-Term Movement Direction from Nearest Call & Put
+    # Near-term net OI changes (additions minus closures)
+    net_call_chg = sum(int(c.get("chg", 0)) for c in calls)
+    net_put_chg = sum(int(p.get("chg", 0)) for p in puts)
+
+    # Determine Short-Term Movement Direction & Variative Buy/Sell Triggers
     is_bearish = (
         pcr_inflow >= 1.20
         or (pcr_oi >= 1.15 and len(itm_put_strikes) > 0)
@@ -154,6 +158,8 @@ def analyze_quikstrike_options(
 
     sup_exp_note = f" ({support_exp})" if support_exp else ""
     res_exp_note = f" ({resistance_exp})" if resistance_exp else ""
+    smart_strike = top_inflow_contract.get("strike") if top_inflow_contract else None
+    smart_type = top_inflow_contract.get("type") if top_inflow_contract else None
 
     if is_bearish and not is_bullish:
         sentiment = "bearish"
@@ -161,15 +167,39 @@ def analyze_quikstrike_options(
         sentiment_icon = "🔴"
         movement_icon = "📉"
         movement_label = f"Вниз к ближнему PUT ${support_strike}"
+
+        strong_bear = (pcr_inflow >= 1.35 and net_put_chg > 0 and (pcr_oi >= 1.15 or net_call_chg <= 0))
+        if strong_bear:
+            regime_label = "Сильное давление вниз (Массовый набор PUT)"
+            sell_zone = f"`${smart_strike}`" if (smart_type == "PUT" and smart_strike) else f"`${resistance_strike}`"
+            sell_trigger = (
+                f"на отскоках вверх к зоне {sell_zone} или при пробое ниже `${support_strike}`{sup_exp_note} "
+                f"с подтверждением объёма."
+            )
+            buy_trigger = (
+                f"высокий риск против потока PUT; рассматривать LONG только после жёсткого откупа от `${support_strike}` "
+                f"и остановки притока в PUT."
+            )
+        else:
+            regime_label = "Умеренный медвежий уклон (Перевес PUT)"
+            sell_trigger = (
+                f"при подходе цены к ближнему сопротивлению CALL `${resistance_strike}`{res_exp_note} "
+                f"с целью в район `${support_strike}`."
+            )
+            buy_trigger = (
+                f"осторожно на отбое от поддержки PUT `${support_strike}`{sup_exp_note} "
+                f"при появлении встречных покупок."
+            )
+
         if itm_put_strikes:
             formatted_strikes = ", ".join(f"`{s}`" for s in itm_put_strikes[:3])
             summary = (
-                f"По ближнему сроку преобладают опционы **ПУТ**. В топе активности зафиксированы ПУТы на уровнях {formatted_strikes} "
-                f"(находятся в деньгах, что говорит о дальнейшем снижении к ближнему PUT `${support_strike}`{sup_exp_note})."
+                f"По ближнему сроку преобладают опционы **ПУТ** (уровни {formatted_strikes} активны в выборке, "
+                f"приток `{total_put_inflow:,}` контр., движение к ближнему PUT `${support_strike}`{sup_exp_note})."
             )
         else:
             summary = (
-                f"По ближнему сроку преобладают опционы **ПУТ** (приток {total_put_inflow:,} контр.). "
+                f"По ближнему сроку преобладают опционы **ПУТ** (приток `{total_put_inflow:,}` контр.). "
                 f"Ожидается движение вниз к ближнему PUT `${support_strike}`{sup_exp_note}, потолок — CALL `${resistance_strike}`{res_exp_note}."
             )
     elif is_bullish and not is_bearish:
@@ -178,15 +208,38 @@ def analyze_quikstrike_options(
         sentiment_icon = "🟢"
         movement_icon = "📈"
         movement_label = f"Вверх к ближнему CALL ${resistance_strike}"
+
+        strong_bull = (pcr_inflow <= 0.65 and net_call_chg > 0 and (pcr_oi <= 0.85 or net_put_chg <= 0))
+        if strong_bull:
+            regime_label = "Сильный импульс вверх (Активный набор CALL)"
+            buy_zone = f"`${smart_strike}`" if (smart_type == "CALL" and smart_strike) else f"`${support_strike}`"
+            buy_trigger = (
+                f"на откатах к поддержке `${support_strike}`{sup_exp_note} или при закреплении выше смарт-мани CALL {buy_zone} "
+                f"с целью на `${resistance_strike}`{res_exp_note}."
+            )
+            sell_trigger = (
+                f"не рекомендуется против импульса CALL; допустима частичная фиксация лонгов у сопротивления `${resistance_strike}`."
+            )
+        else:
+            regime_label = "Умеренный бычий уклон (Приоритет CALL)"
+            buy_trigger = (
+                f"на отбое вверх от ближней поддержки PUT `${support_strike}`{sup_exp_note} "
+                f"с ориентиром к CALL `${resistance_strike}`{res_exp_note}."
+            )
+            sell_trigger = (
+                f"только при ложном пробое и отбое вниз от потолка CALL `${resistance_strike}` "
+                f"(или при уходе цены под `${support_strike}`)."
+            )
+
         if itm_call_strikes:
             formatted_strikes = ", ".join(f"`{s}`" for s in itm_call_strikes[:3])
             summary = (
-                f"По ближнему сроку преобладают опционы **КОЛЛ**. В топе активности зафиксированы КОЛЛы на уровнях {formatted_strikes} "
-                f"(находятся в деньгах, что подтверждает движение вверх к `${resistance_strike}`{res_exp_note})."
+                f"По ближнему сроку преобладают опционы **КОЛЛ** (уровни {formatted_strikes} активны в выборке, "
+                f"приток `{total_call_inflow:,}` контр., движение вверх к `${resistance_strike}`{res_exp_note})."
             )
         else:
             summary = (
-                f"По ближнему сроку преобладают опционы **КОЛЛ** (приток {total_call_inflow:,} контр.). "
+                f"По ближнему сроку преобладают опционы **КОЛЛ** (приток `{total_call_inflow:,}` контр.). "
                 f"Основной ориентир движения — вверх к ближнему CALL `${resistance_strike}`{res_exp_note}, поддержка — PUT `${support_strike}`{sup_exp_note}."
             )
     else:
@@ -195,10 +248,26 @@ def analyze_quikstrike_options(
         sentiment_icon = "🟡"
         movement_icon = "↔️"
         movement_label = f"Диапазон ${support_strike} – ${resistance_strike}"
+        regime_label = "Консолидация / Боковик (Борьба CALL и PUT)"
+        buy_trigger = (
+            f"от нижней границы коридора — ближнего PUT `${support_strike}`{sup_exp_note} "
+            f"(либо на пробое `${resistance_strike}` вверх с ростом +OI)."
+        )
+        sell_trigger = (
+            f"от верхней границы коридора — ближнего CALL `${resistance_strike}`{res_exp_note} "
+            f"(либо при пробое `${support_strike}` вниз)."
+        )
         summary = (
             f"Ближний интерес распределён между **PUT** `${support_strike}`{sup_exp_note} и **CALL** `${resistance_strike}`{res_exp_note}. "
             f"Ожидается движение внутри этого коридора до пробоя одной из границ."
         )
+
+    # Extra micro-signal based on net position closures (profit-taking / short-covering)
+    extra_signal = ""
+    if net_call_chg < 0 and pcr_oi < 1.0:
+        extra_signal = "Фиксация прибыли по CALL (отток контрактов на рост — возможен локальный откат)."
+    elif net_put_chg < 0 and pcr_oi > 1.0:
+        extra_signal = "Сброс защитных PUT (давление продавцов ослабевает — возможен отскок вверх)."
 
     return {
         "symbol": symbol,
@@ -210,6 +279,8 @@ def analyze_quikstrike_options(
         "total_put_vol": total_put_vol,
         "total_call_inflow": total_call_inflow,
         "total_put_inflow": total_put_inflow,
+        "net_call_chg": net_call_chg,
+        "net_put_chg": net_put_chg,
         "pcr_oi": pcr_oi,
         "pcr_vol": pcr_vol,
         "pcr_inflow": pcr_inflow,
@@ -225,14 +296,18 @@ def analyze_quikstrike_options(
         "sentiment": sentiment,
         "sentiment_label": sentiment_label,
         "sentiment_icon": sentiment_icon,
+        "regime_label": regime_label,
         "movement_icon": movement_icon,
         "movement_label": movement_label,
+        "buy_trigger": buy_trigger,
+        "sell_trigger": sell_trigger,
+        "extra_signal": extra_signal,
         "summary": summary
     }
 
 
 def format_analytics_footnote(analysis: Dict[str, Any], instrument_name: str = "Золото (GC)") -> str:
-    """Formats near-term algorithmic options analysis into a clean Telegram Markdown section."""
+    """Formats near-term algorithmic options analysis with variative buy/sell triggers."""
     sup_exp = f"{analysis['support_exp']} • " if analysis.get("support_exp") else ""
     res_exp = f"{analysis['resistance_exp']} • " if analysis.get("resistance_exp") else ""
     sup_str = f"`${analysis['support_strike']}` ({sup_exp}`{analysis['support_oi']:,}` контр.)" if analysis['support_strike'] else "—"
@@ -241,7 +316,7 @@ def format_analytics_footnote(analysis: Dict[str, Any], instrument_name: str = "
 
     lines = [
         f"💡 **ЕЖЕДНЕВНАЯ СНОСКА / АНАЛИТИКА ({instrument_name}{horizon}):**",
-        f"• 🧭 **Движение:** {analysis.get('movement_icon', analysis['sentiment_icon'])} **{analysis.get('movement_label', analysis['sentiment_label'])}**",
+        f"• 🧭 **Режим:** {analysis['sentiment_icon']} **{analysis.get('regime_label', analysis['sentiment_label'])}** | {analysis.get('movement_icon', '')} **{analysis.get('movement_label', '')}**",
         f"• 🔍 **По ближним Call и Put:** {analysis['summary']}",
         f"• 🛡 **Ближний PUT (Поддержка):** {sup_str}",
         f"• 🎯 **Ближний CALL (Цель/Сопрот.):** {res_str}",
@@ -255,6 +330,13 @@ def format_analytics_footnote(analysis: Dict[str, Any], instrument_name: str = "
         exp_part = f", {c_exp}" if c_exp else ""
         c_chg = int(top_inflow.get("chg", 0))
         lines.append(f"• ⚡️ **Ближний приток (Смарт-мани):** в {c_type} `{c_strike}` (`+{c_chg:,}` контр.{exp_part})")
+
+    if analysis.get("buy_trigger"):
+        lines.append(f"• 🟢 **Когда покупать (LONG):** {analysis['buy_trigger']}")
+    if analysis.get("sell_trigger"):
+        lines.append(f"• 🔴 **Когда продавать (SHORT):** {analysis['sell_trigger']}")
+    if analysis.get("extra_signal"):
+        lines.append(f"• ⚠️ **Доп. сигнал:** {analysis['extra_signal']}")
 
     lines.append("\n📢 *Детальный анализ у нас в канале, ссылка в шапке профиля*")
 

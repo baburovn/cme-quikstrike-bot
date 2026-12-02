@@ -42,7 +42,8 @@ class TestCMEAnalytics(unittest.TestCase):
         self.assertIn("преобладают опционы **ПУТ**", footnote)
         self.assertIn("4000", footnote)
         self.assertIn("4100", footnote)
-        self.assertIn("находятся в деньгах", footnote)
+        self.assertIn("Когда покупать (LONG)", footnote)
+        self.assertIn("Когда продавать (SHORT)", footnote)
         self.assertIn("Ближний PUT", footnote)
         self.assertIn("Ближний CALL", footnote)
 
@@ -60,6 +61,8 @@ class TestCMEAnalytics(unittest.TestCase):
         self.assertIn("🟢", analysis["sentiment_icon"])
         footnote = format_analytics_footnote(analysis, "Золото (GC)")
         self.assertIn("преобладают опционы **КОЛЛ**", footnote)
+        self.assertIn("Когда покупать (LONG)", footnote)
+        self.assertIn("Когда продавать (SHORT)", footnote)
 
     def test_channel_report_contains_footnote(self):
         report = format_channel_report_message()
