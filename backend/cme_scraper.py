@@ -153,74 +153,80 @@ async def run_scraper() -> Tuple[bool, str]:
             if not logged_in:
                 logger.warning(f"Did not detect final cmegroup.com URL, current URL: {page.url}. Continuing anyway...")
 
-            # 2. Scrape each product
+            # 2. Scrape each product (with 1 automatic retry on transient timeout/empty tables)
             for prod in PRODUCTS:
                 sym = prod["sym"]
                 pid = prod["pid"]
                 pname = prod["name"]
                 url = f"https://www.cmegroup.com/tools-information/quikstrike/options-open-interest-profile.html?pid={pid}"
-                logger.info(f"Scraping product {sym} ({pname}) from {url}...")
 
-                try:
-                    await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                for attempt in range(2):
+                    if attempt > 0:
+                        logger.info(f"Retrying product {sym} (attempt {attempt + 1}/2)...")
+                    else:
+                        logger.info(f"Scraping product {sym} ({pname}) from {url}...")
 
-                    # Locate the QuikStrike iframe (with retry wait)
-                    qs_frame = None
-                    for _ in range(15):
-                        for f in page.frames:
-                            if "quikstrike.net" in f.url and "ErrorPage" not in f.url:
-                                qs_frame = f
+                    try:
+                        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+
+                        # Locate the QuikStrike iframe (with retry wait)
+                        qs_frame = None
+                        for _ in range(15):
+                            for f in page.frames:
+                                if "quikstrike.net" in f.url and "ErrorPage" not in f.url:
+                                    qs_frame = f
+                                    break
+                            if qs_frame:
                                 break
-                        if qs_frame:
-                            break
-                        await asyncio.sleep(1)
+                            await asyncio.sleep(1)
 
-                    if not qs_frame:
-                        logger.error(f"QuikStrike iframe not found for {sym}")
-                        continue
+                        if not qs_frame:
+                            logger.error(f"QuikStrike iframe not found for {sym}")
+                            continue
 
-                    # Click 'Most Actives' link
-                    link_sel = "#MainContent_ucViewControl_IntegratedOpenInterestTool_lbMostActives"
-                    await qs_frame.wait_for_selector(link_sel, timeout=20000)
-                    await qs_frame.click(link_sel)
+                        # Click 'Most Actives' link
+                        link_sel = "#MainContent_ucViewControl_IntegratedOpenInterestTool_lbMostActives"
+                        await qs_frame.wait_for_selector(link_sel, timeout=20000)
+                        await qs_frame.click(link_sel)
 
-                    # Wait dynamically up to 20s for Most Actives tables to render
-                    data_tables = []
-                    total_tables = 0
-                    for _ in range(13):
-                        await asyncio.sleep(1.5)
-                        table_rows = await qs_frame.eval_on_selector_all(
-                            "table.grid-thm",
-                            """els => els.map(e => Array.from(e.rows).map(r => Array.from(r.cells).map(c => c.innerText.trim())))"""
-                        )
-                        total_tables = len(table_rows)
-                        data_tables = [t for t in table_rows if len(t) >= 10]
-                        if len(data_tables) >= 2:
-                            break
+                        # Wait dynamically up to 20s for Most Actives tables to render
+                        data_tables = []
+                        total_tables = 0
+                        for _ in range(13):
+                            await asyncio.sleep(1.5)
+                            table_rows = await qs_frame.eval_on_selector_all(
+                                "table.grid-thm",
+                                """els => els.map(e => Array.from(e.rows).map(r => Array.from(r.cells).map(c => c.innerText.trim())))"""
+                            )
+                            total_tables = len(table_rows)
+                            data_tables = [t for t in table_rows if len(t) >= 10]
+                            if len(data_tables) >= 2:
+                                break
 
-                    if len(data_tables) < 2:
-                        logger.warning(f"Expected at least 2 data tables for {sym}, found {len(data_tables)} (total grid tables: {total_tables})")
-                        continue
+                        if len(data_tables) < 2:
+                            logger.warning(f"Expected at least 2 data tables for {sym}, found {len(data_tables)} (total grid tables: {total_tables})")
+                            continue
 
-                    calls, prev_d, curr_d = parse_table_rows(data_tables[0], "CALL")
-                    puts, _, _ = parse_table_rows(data_tables[1], "PUT")
+                        calls, prev_d, curr_d = parse_table_rows(data_tables[0], "CALL")
+                        puts, _, _ = parse_table_rows(data_tables[1], "PUT")
 
-                    logger.info(f"Parsed {sym}: {len(calls)} calls, {len(puts)} puts (Dates: {prev_d} -> {curr_d})")
+                        logger.info(f"Parsed {sym}: {len(calls)} calls, {len(puts)} puts (Dates: {prev_d} -> {curr_d})")
 
-                    scraped_data[sym] = {
-                        "calls": calls,
-                        "puts": puts
-                    }
-                    scraped_meta[sym] = {
-                        "report": "Most Actives (Top 25 by Open Interest Change)",
-                        "instrument": pname,
-                        "prev_date": prev_d,
-                        "curr_date": curr_d,
-                        "source_url": url
-                    }
+                        scraped_data[sym] = {
+                            "calls": calls,
+                            "puts": puts
+                        }
+                        scraped_meta[sym] = {
+                            "report": "Most Actives (Top 25 by Open Interest Change)",
+                            "instrument": pname,
+                            "prev_date": prev_d,
+                            "curr_date": curr_d,
+                            "source_url": url
+                        }
+                        break
 
-                except Exception as e:
-                    logger.error(f"Error scraping {sym}: {e}")
+                    except Exception as e:
+                        logger.error(f"Error scraping {sym} (attempt {attempt + 1}): {e}")
 
             await browser.close()
 

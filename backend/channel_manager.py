@@ -201,6 +201,9 @@ WEEKDAY_SCRAPE_SLOTS = (
     (9, 15),
     (10, 0),
     (10, 30),
+    (12, 0),
+    (14, 0),
+    (16, 0),
 )
 SATURDAY_SCRAPE_SLOTS = ((7, 30), (10, 0))
 
