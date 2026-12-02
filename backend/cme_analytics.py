@@ -249,18 +249,23 @@ def analyze_quikstrike_options(
         movement_icon = "↔️"
         movement_label = f"Диапазон ${support_strike} – ${resistance_strike}"
         regime_label = "Консолидация / Боковик (Борьба CALL и PUT)"
-        buy_trigger = (
-            f"от нижней границы коридора — ближнего PUT `${support_strike}`{sup_exp_note} "
-            f"(либо на пробое `${resistance_strike}` вверх с ростом +OI)."
-        )
-        sell_trigger = (
-            f"от верхней границы коридора — ближнего CALL `${resistance_strike}`{res_exp_note} "
-            f"(либо при пробое `${support_strike}` вниз)."
-        )
-        summary = (
-            f"Ближний интерес распределён между **PUT** `${support_strike}`{sup_exp_note} и **CALL** `${resistance_strike}`{res_exp_note}. "
-            f"Ожидается движение внутри этого коридора до пробоя одной из границ."
-        )
+        if support_strike and resistance_strike:
+            buy_trigger = (
+                f"от нижней границы коридора — ближнего PUT `${support_strike}`{sup_exp_note} "
+                f"(либо на пробое `${resistance_strike}` вверх с ростом +OI)."
+            )
+            sell_trigger = (
+                f"от верхней границы коридора — ближнего CALL `${resistance_strike}`{res_exp_note} "
+                f"(либо при пробое `${support_strike}` вниз)."
+            )
+            summary = (
+                f"Ближний интерес распределён между **PUT** `${support_strike}`{sup_exp_note} и **CALL** `${resistance_strike}`{res_exp_note}. "
+                f"Ожидается движение внутри этого коридора до пробоя одной из границ."
+            )
+        else:
+            buy_trigger = "ожидаем появления крупных ближних контрактов."
+            sell_trigger = "ожидаем появления крупных ближних контрактов."
+            summary = "Недостаточно данных по ближним контрактам для определения диапазона."
 
     # Extra micro-signal based on net position closures (profit-taking / short-covering)
     extra_signal = ""

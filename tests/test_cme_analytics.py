@@ -20,7 +20,7 @@ class TestCMEAnalytics(unittest.TestCase):
         self.assertEqual(analysis["pcr_oi"], 1.0)
         footnote = format_analytics_footnote(analysis, "Золото (GC)")
         self.assertIn("Золото (GC)", footnote)
-        self.assertIn("Движение", footnote)
+        self.assertIn("Режим", footnote)
 
     def test_bearish_scenario_with_itm_puts(self):
         sample_puts = [
@@ -67,7 +67,9 @@ class TestCMEAnalytics(unittest.TestCase):
     def test_channel_report_contains_footnote(self):
         report = format_channel_report_message()
         self.assertIn("ЕЖЕДНЕВНАЯ СНОСКА / АНАЛИТИКА", report)
-        self.assertIn("Движение", report)
+        self.assertIn("Режим", report)
+        self.assertIn("Когда покупать (LONG)", report)
+        self.assertIn("Когда продавать (SHORT)", report)
         self.assertIn("Ближний PUT", report)
         self.assertIn("Ближний CALL", report)
         self.assertIn("Детальный анализ у нас в канале, ссылка в шапке профиля", report)
